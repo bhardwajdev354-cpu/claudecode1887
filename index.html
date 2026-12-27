@@ -132,11 +132,11 @@ function sync(){if(mode==='host'){V=view(0);send(conn,{t:'state',v:view(1)})}els
 const dispatch=m=>{m.round??=V?.round;if(mode==='guest')send(conn,{t:'act',m});else act(mode==='local'?V.me:0,m)};
 const loadPeer=()=>window.Peer?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='vendor/peerjs.min.js';s.onload=ok;s.onerror=()=>no(Error('load'));document.head.append(s)});
 const pid=c=>'nhie-two-'+c.toLowerCase();
-function teardown(){stopped=true;clearInterval(beat);clearTimeout(retryT);clearTimeout(holdT);const p=peer;peer=conn=null;setTimeout(()=>p?.destroy(),250)}
+function teardown(){stopped=true;clearInterval(beat);clearTimeout(retryT);clearTimeout(holdT);lock?.release?.().catch(()=>{});lock=null;const p=peer;peer=conn=null;setTimeout(()=>p?.destroy(),250)}
 function home(msg=''){teardown();mode='home';S=V=null;seat=null;err=msg;busy='';net('');save();render()}
 
 async function host(resume){
-  mode='host';stopped=false;busy='Opening the room';render();
+  mode='host';stopped=false;awake();busy='Opening the room';render();
   try{await loadPeer()}catch{return home('Could not load the connection library. Check your internet and try again.')}
   let tries=0;
   const open=()=>{
@@ -144,10 +144,10 @@ async function host(resume){
     const p=peer=new Peer(pid(code),window.PEER_OPTS);
     p.on('open',()=>{busy='';if(resume&&seat)drop();sync()});
     p.on('connection',greet);
-    p.on('disconnected',()=>{if(!stopped&&peer===p&&!p.destroyed)setTimeout(()=>{if(peer===p&&p.disconnected&&!p.destroyed)p.reconnect()},1500)});
+    p.on('disconnected',()=>{if(!stopped&&peer===p&&!p.destroyed)setTimeout(()=>{if(peer===p&&p.disconnected&&!p.destroyed)p.reconnect()},600)});
     p.on('error',e=>{
       if(stopped||peer!==p)return;
-      if(e.type==='unavailable-id'&&tries++<12){p.destroy();if(!resume)code=mk(5);return void setTimeout(open,resume?2500:100)}
+      if(e.type==='unavailable-id'&&tries++<(resume?40:12)){p.destroy();if(!resume)code=mk(5);return void setTimeout(open,resume?2500:100)}
       if(busy)home('Could not reach the matchmaking server. Try again in a moment.');
     });
   };open();
@@ -177,15 +177,18 @@ function drop(){net(`${S.names[1]} lost connection. Holding their seat for two m
 function free(msg){clearTimeout(holdT);seat=null;S=fresh(S.names[0],'');$('dlg').close();net(msg);sync()}
 
 async function join(){
-  mode='guest';stopped=false;busy='Knocking on the door';render();
+  mode='guest';stopped=false;awake();busy='Knocking on the door';render();
   try{await loadPeer()}catch{return home('Could not load the connection library. Check your internet and try again.')}
-  const t0=Date.now();let lost=0;
+  const t0=Date.now();let lost=0,why='';
   const p=peer=new Peer(window.PEER_OPTS);
   const again=()=>{
     if(stopped||peer!==p)return;
     lost||=Date.now();
     if(V&&Date.now()-lost>HOLD)return home('The connection was lost for too long.');
-    if(!V&&Date.now()-t0>25000)return home('Could not connect to that room. Ask your friend to keep the game open, or try another network.');
+    if(!V){
+      if(Date.now()-t0>120000)return home(why==='away'?'Nobody answered in that room. Check the code, and ask your friend to open the game and keep it on screen. (Code: AWAY)':'Found the room, but these two networks will not connect directly. Switch one phone between Wi-Fi and mobile data and try again. (Code: BLOCKED)');
+      busy=why==='away'?'Waiting for the host. Ask them to open the game screen':'Room found. Still trying to connect';render();
+    }
     if(V)net('Connection lost. Reconnecting.');
     clearTimeout(retryT);retryT=setTimeout(dial,2500);
   };
@@ -193,7 +196,7 @@ async function join(){
     if(stopped||peer!==p||p.destroyed)return;
     if(p.disconnected){p.reconnect();return void(retryT=setTimeout(dial,2000))}
     const c=p.connect(pid(code),{reliable:true});conn=c;last=Date.now();
-    const slow=setTimeout(()=>{if(conn===c&&!c.open){conn=null;c.close();again()}},9000);
+    const slow=setTimeout(()=>{if(conn===c&&!c.open){conn=null;why='blocked';c.close();again()}},15000);
     c.on('open',()=>{clearTimeout(slow);last=Date.now();send(c,{t:'hi',token,name:myName()})});
     c.on('data',m=>{
       if(c!==conn||!m)return;last=Date.now();
@@ -206,13 +209,25 @@ async function join(){
   p.on('open',()=>{if(!conn)dial()});
   p.on('error',e=>{
     if(stopped||peer!==p)return;
-    if(e.type==='peer-unavailable'){if(!V)return home('No open room has that code. Check it with your friend.');conn=null;return again()}
-    if(!V)home('Could not reach the matchmaking server. Try again in a moment.');
+    if(e.type==='peer-unavailable'){why='away';conn=null;return again()}
+    if(e.type==='webrtc'){why='blocked';conn=null;return again()}
+    if(p.disconnected&&!p.destroyed)return again();
+    if(!V)home('Could not reach the matchmaking server. Try again in a moment. (Code: SERVER)');
   });
   beat=setInterval(()=>{send(conn,{t:'ping'});if(conn?.open&&Date.now()-last>15000){const c=conn;conn=null;c.close();again()}},3000);
 }
-// Timers sleep in a background tab, so give the link a fresh chance on return.
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){last=Date.now();send(conn,{t:'ping'});if(peer?.disconnected&&!peer.destroyed)peer.reconnect()}});
+// A sleeping phone can leave a dead socket that still looks open, so on waking always
+// re-register with the matchmaking server. An open game connection is not affected.
+let slept=0,lock=null;
+const awake=async()=>{try{if(!lock||lock.released)lock=await navigator.wakeLock?.request('screen')}catch{}};
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){slept=Date.now();return}
+  last=Date.now();send(conn,{t:'ping'});
+  if(mode==='host'||mode==='guest')awake();
+  const p=peer;if(!p||p.destroyed)return;
+  if(p.disconnected)p.reconnect();
+  else if(mode==='host'&&p.open&&Date.now()-slept>2000)p.disconnect(); // its handler reconnects
+});
 
 /* ---------- screens ---------- */
 const invite=()=>location.href.split('#')[0]+'#'+code;
@@ -230,7 +245,7 @@ function homeHTML(){
 function oneHTML(){return `<h2>One phone, two players</h2><div class="col"><label for="name">Player one<input id="name" maxlength="16" value="${esc(store.get('nhie-name',localStorage)||'')}"></label><label for="name2">Player two<input id="name2" maxlength="16"></label>${B('local','Pick the decks','go')}${B('back','Back','txt')}</div>`}
 function lobbyHTML(v){
   const solo=mode==='local',o=1-v.me;
-  if(!v.names[1])return `<div class="card c"><p>Room code</p><p class="big">${code}</p><p>Send this to one person. The door locks behind them.</p></div>${B('share','Share invite link','go')}${B('leave','Close room','txt')}`;
+  if(!v.names[1])return `<div class="card c"><p>Room code</p><p class="big">${code}</p><p>Send this to one person. The door locks behind them.</p><p>Come back to this screen after sharing, so they can get in.</p></div>${B('share','Share invite link','go')}${B('leave','Close room','txt')}`;
   const shared=v.common.map(d=>DECKS[d].name).join(', ');
   return `<h2>${solo?'Pick your decks':`You and ${esc(v.names[o])} are in`}</h2>${solo?'':'<p>Choose what you are comfortable with. Only decks you both pick get dealt.</p>'}
   <div class="col">${Object.entries(DECKS).map(([k,d])=>`<button class="deck" id="d-${k}" data-a="pick" data-x="${k}" aria-pressed="${v.picks.includes(k)}" style="--c:${COL[k]}"><span>${d.name}<small>${d.note}</small></span><i></i></button>`).join('')}</div>
