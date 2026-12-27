@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Never have I ever</title>
+<meta name="claude:search" content="Never Have I Ever party game for exactly two players. Each player has ten fingers, answers in secret, and folds a finger for everything they have done. Mild, flirty and spicy decks, plus write-your-own cards. Bright full-colour screens with cartoon gloves; also called ten fingers.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;700;900&display=swap">
+<style>
+:root{color-scheme:light;--ink:#2a0a14;--bg:#ff9db5;--a:#fff;--b:#3f6bff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.45 Gabarito,"Trebuchet MS",system-ui,sans-serif;overflow-x:clip;transition:background .35s}
+body[data-d=mild]{--bg:#ffc935}body[data-d=flirty]{--bg:#ff9db5}body[data-d=spicy]{--bg:#ff6a55}body[data-d=custom]{--bg:#8fd3ff}
+main{min-height:100%;max-width:620px;margin:auto;padding:16px 18px 20px;display:flex;flex-direction:column;gap:14px}
+#app{flex:1;display:flex;flex-direction:column;gap:14px;justify-content:center}
+h1,h2,p{margin:0}h1{font-size:clamp(42px,12vw,64px);line-height:.95;font-weight:900;text-wrap:balance}
+h2{font-size:26px;line-height:1.1;font-weight:900}
+button,input{font:inherit;color:inherit;border:3px solid var(--ink);border-radius:16px;min-height:52px}
+button{background:#fff;font-weight:700;padding:10px 18px;cursor:pointer;box-shadow:0 4px 0 var(--ink)}
+button:active{transform:translateY(4px);box-shadow:none}
+button:disabled{opacity:.5;cursor:default}
+button.go{background:var(--ink);color:#fff}
+button.txt{background:none;border:0;box-shadow:none;text-decoration:underline;min-height:44px;padding:6px 10px}
+:focus-visible{outline:3px solid #1238d6;outline-offset:3px}
+input{background:#fff;padding:10px 14px;width:100%}
+label{font-weight:700;display:grid;gap:6px}
+form,.col{display:grid;gap:12px}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.join{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
+#code{text-transform:uppercase}
+.card{background:#fff;border:3px solid var(--ink);border-radius:26px;padding:24px 22px;box-shadow:0 7px 0 var(--ink);display:grid;gap:10px}
+.q{min-height:190px;align-content:center}.q p{font-size:clamp(27px,7.4vw,38px);line-height:1.12;font-weight:900;text-wrap:balance;overflow-wrap:anywhere}
+.big{font-size:clamp(44px,15vw,76px);font-weight:900;line-height:1;letter-spacing:.08em}
+.deck{display:flex;justify-content:space-between;align-items:center;text-align:left;width:100%;gap:12px}
+.deck small{display:block;font-weight:500;font-size:15px}
+.deck[aria-pressed=true]{background:var(--c)}
+.deck i{flex:none;width:28px;height:28px;border:3px solid var(--ink);border-radius:50%;background:#fff}
+.deck[aria-pressed=true] i{background:var(--ink);box-shadow:inset 0 0 0 4px #fff}
+.ans{padding:16px;border:3px solid var(--ink);border-radius:18px;background:#fff;font-weight:700}
+.ans b{display:block;font-size:24px;line-height:1.1;font-weight:900}.ans.yes{background:var(--ink);color:#fff}
+.player{display:flex;align-items:center;gap:12px}.player[hidden]{display:none}
+.player div{flex:1;font-weight:700;overflow-wrap:anywhere}.player div b{font-size:22px;font-weight:900;display:block;line-height:1.1}
+.player svg{width:min(52vw,250px);height:auto;flex:none}
+.f{transition:transform .4s cubic-bezier(.5,0,.7,1),opacity .05s}.f.down{transform:translateY(42px);opacity:0;transition-delay:0s,.35s}
+#p0 .skin{fill:var(--a)}#p1 .skin{fill:var(--b)}
+#hero{width:min(100%,340px);margin:auto;display:block}
+#net{background:var(--ink);color:#fff;border-radius:14px;padding:10px 14px;font-weight:700}#net:empty{display:none}
+ul{margin:0;padding-left:20px}li{margin:4px 0}.c{text-align:center}
+dialog{border:3px solid var(--ink);border-radius:24px;padding:22px;width:min(92vw,460px);color:var(--ink);background:#fff}dialog::backdrop{background:#2a0a14b3}
+@media(max-height:680px){.q{min-height:130px}.player svg{width:150px}main{gap:9px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<main>
+<div class="player" id="p1" hidden></div>
+<div id="net" role="status"></div>
+<div id="app"></div>
+<div class="player" id="p0" hidden></div>
+</main>
+<dialog id="dlg"><form id="own" class="col"><h2>Write your own</h2>
+<label for="ownq">Never have I ever<input id="ownq" maxlength="140" autocomplete="off" required placeholder="stolen your charger"></label>
+<button class="go">Make it the next card</button><button type="button" class="txt" data-a="closeown">Cancel</button></form></dialog>
+<script src="questions.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i), app=$('app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const COL={mild:'#ffc935',flirty:'#ff9db5',spicy:'#ff6a55'}, START=10, HOLD=120000;
+const rand=n=>crypto.getRandomValues(new Uint32Array(1))[0]%n;
+const LET='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const mk=n=>Array.from({length:n},()=>LET[rand(LET.length)]).join('');
+const store={get(k,s=sessionStorage){try{return JSON.parse(s.getItem(k))}catch{return null}},set(k,v,s=sessionStorage){try{v==null?s.removeItem(k):s.setItem(k,JSON.stringify(v))}catch{}}};
+const embedded=!!window.claude||self!==top;
+
+/* ---------- drawing ---------- */
+const fing=(x,h,n)=>`<g class="f" data-n="${n}"><rect class="skin" x="${x}" y="${54-h}" width="17" height="${h+10}" rx="8.5" stroke="#2a0a14" stroke-width="3.5"/></g>`;
+const hand=(o,flip,ns)=>`<g transform="translate(${o} 0)${flip?' translate(104 0) scale(-1 1)':''}"><g transform="rotate(-42 24 84)"><g class="f" data-n="${ns[0]}"><rect class="skin" x="14" y="44" width="18" height="46" rx="9" stroke="#2a0a14" stroke-width="3.5"/></g></g>${[[26,34],[44,44],[62,40],[80,27]].map(([x,h],i)=>fing(x,h,ns[i+1])).join('')}<path class="skin" d="M26 58Q26 50 34 50H90Q98 50 98 58V88Q98 114 76 116H50Q28 114 26 88Z" stroke="#2a0a14" stroke-width="3.5"/><path d="M42 74V86M62 74V88M82 74V86" stroke="#2a0a14" stroke-width="3.5" stroke-linecap="round"/><rect class="skin" x="36" y="112" width="54" height="15" rx="7" stroke="#2a0a14" stroke-width="3.5"/></g>`;
+const hands=()=>`<svg viewBox="-6 0 232 130" aria-hidden="true">${hand(0,true,[5,4,3,2,1])}${hand(112,false,[6,7,8,9,10])}</svg>`;
+for(const p of ['p0','p1'])$(p).innerHTML='<div></div>'+hands();
+function drawPlayers(v){
+  // p0 slot is always "me" (or the first player on one phone)
+  const me=mode==='local'?0:v?.me;
+  [['p0',me],['p1',1-me]].forEach(([id,p])=>{
+    const el=$(id),on=v&&v.phase!=='lobby';el.hidden=!on;if(!on)return;
+    el.firstChild.innerHTML=`<b>${esc(v.names[p])}${mode!=='local'&&p===v.me?' (you)':''}</b>${v.fingers[p]} finger${v.fingers[p]===1?'':'s'} left`;
+    el.querySelectorAll('.f').forEach(f=>f.classList.toggle('down',+f.dataset.n>v.fingers[p]));
+  });
+}
+
+/* ---------- rules (run only on the host, or locally) ---------- */
+let S=null;
+const fresh=(a,b)=>({phase:'lobby',names:[a,b],picks:[['mild'],['mild']],ready:[false,false],used:[],queue:[],round:0,card:null,ans:[null,null],fingers:[START,START],log:[]});
+const common=()=>S.picks[0].filter(d=>S.picks[1].includes(d));
+function deal(){
+  S.round++;S.ans=[null,null];S.phase='ask';
+  if(S.queue.length){S.card=S.queue.shift();return}
+  const ds=common(), pool=()=>ds.flatMap(d=>DECKS[d].cards.map((q,i)=>({q,d,k:d+i}))).filter(c=>!S.used.includes(c.k));
+  let p=pool();if(!p.length){S.used=S.used.filter(k=>!ds.some(d=>k.startsWith(d)));p=pool()}
+  // choose the deck first, so every shared deck turns up equally often
+  const live=ds.filter(d=>p.some(c=>c.d===d)),d=live[rand(live.length)];p=p.filter(c=>c.d===d);
+  S.card=p[rand(p.length)];S.used.push(S.card.k);
+}
+const newGame=()=>{S.fingers=[START,START];S.log=[];deal()};
+function act(p,m){
+  if(!S||!m||typeof m!=='object')return;
+  const now=m.round===S.round;
+  if(m.a==='pick'&&S.phase==='lobby'&&DECKS[m.d]){const s=S.picks[p];S.picks[p]=s.includes(m.d)?s.filter(x=>x!==m.d):[...s,m.d];S.ready=[false,false]}
+  else if(m.a==='ready'&&S.phase==='lobby'&&S.names[1]){S.ready[p]=true;if(S.ready[0]&&S.ready[1]){if(common().length)newGame();else S.ready=[false,false]}}
+  else if(m.a==='ans'&&S.phase==='ask'&&now&&S.ans[p]===null&&typeof m.v==='boolean'){
+    S.ans[p]=m.v;
+    if(S.ans[0]!==null&&S.ans[1]!==null){S.ans.forEach((y,i)=>{if(y)S.fingers[i]--});S.log.push({q:S.card.q,ans:[...S.ans]});S.phase='reveal'}
+  }
+  else if(m.a==='skip'&&S.phase==='ask'&&now)deal();
+  else if(m.a==='next'&&S.phase==='reveal'&&now){if(Math.min(...S.fingers)<=0)S.phase='over';else deal()}
+  else if(m.a==='own'&&['ask','reveal'].includes(S.phase)&&typeof m.q==='string'&&S.queue.length<10){const q=m.q.trim().replace(/^never have i ever\s*/i,'').slice(0,140);if(q)S.queue.push({q,d:'custom',by:p})}
+  else if(m.a==='again'&&S.phase==='over')newGame();
+  else if(m.a==='decks'&&S.phase==='over'){S.phase='lobby';S.ready=[false,false]}
+  else return;
+  sync();
+}
+// What player p may see: the other answer stays hidden until both are in.
+function view(p){
+  const {phase,names,ready,round,card,fingers,log}=S;
+  return{me:p,phase,names,ready,round,card,fingers,log:phase==='over'?log:[],queued:S.queue.length,picks:S.picks[p],common:common(),
+    ans:phase==='ask'?S.ans.map((a,i)=>i===p?a:null):S.ans,done:S.ans.map(a=>a!==null)};
+}
+
+/* ---------- session and network ---------- */
+let mode='home',V=null,code='',token='',peer=null,conn=null,seat=null,holdT=0,beat=0,last=0,retryT=0,passed='',err='',busy='',adult=false,stopped=false;
+const myName=()=>($('name')?.value||store.get('nhie-name',localStorage)||'').trim().slice(0,16);
+const net=t=>{if($('net').textContent!==t)$('net').textContent=t};
+const send=(c,m)=>{try{if(c?.open)c.send(m)}catch{}};
+const save=()=>store.set('nhie',mode==='home'?null:{mode,code,token,S,seat});
+function sync(){if(mode==='host'){V=view(0);send(conn,{t:'state',v:view(1)})}else if(mode==='local')V=view(S.phase==='ask'&&S.ans[0]!==null?1:0);save();render()}
+const dispatch=m=>{m.round??=V?.round;if(mode==='guest')send(conn,{t:'act',m});else act(mode==='local'?V.me:0,m)};
+const loadPeer=()=>window.Peer?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='vendor/peerjs.min.js';s.onload=ok;s.onerror=()=>no(Error('load'));document.head.append(s)});
+const pid=c=>'nhie-two-'+c.toLowerCase();
+function teardown(){stopped=true;clearInterval(beat);clearTimeout(retryT);clearTimeout(holdT);const p=peer;peer=conn=null;setTimeout(()=>p?.destroy(),250)}
+function home(msg=''){teardown();mode='home';S=V=null;seat=null;err=msg;busy='';net('');save();render()}
+
+async function host(resume){
+  mode='host';stopped=false;busy='Opening the room';render();
+  try{await loadPeer()}catch{return home('Could not load the connection library. Check your internet and try again.')}
+  let tries=0;
+  const open=()=>{
+    if(stopped)return;
+    const p=peer=new Peer(pid(code),window.PEER_OPTS);
+    p.on('open',()=>{busy='';if(resume&&seat)drop();sync()});
+    p.on('connection',greet);
+    p.on('disconnected',()=>{if(!stopped&&peer===p&&!p.destroyed)setTimeout(()=>{if(peer===p&&p.disconnected&&!p.destroyed)p.reconnect()},1500)});
+    p.on('error',e=>{
+      if(stopped||peer!==p)return;
+      if(e.type==='unavailable-id'&&tries++<12){p.destroy();if(!resume)code=mk(5);return void setTimeout(open,resume?2500:100)}
+      if(busy)home('Could not reach the matchmaking server. Try again in a moment.');
+    });
+  };open();
+  beat=setInterval(()=>{send(conn,{t:'ping'});if(conn&&Date.now()-last>15000){const c=conn;conn=null;c.close();drop()}},3000);
+}
+// The bouncer: one seat. Anyone without the seat holder's token is turned away.
+function greet(c){
+  let ok=false;
+  const t=setTimeout(()=>ok||c.close(),10000);
+  c.on('data',m=>{
+    if(!m||typeof m!=='object')return;
+    if(m.t==='hi'&&!ok){
+      clearTimeout(t);
+      if(typeof m.token!=='string'||m.token.length<8||(seat&&seat!==m.token)){send(c,{t:'full'});return void setTimeout(()=>c.close(),800)}
+      ok=true;clearTimeout(holdT);const old=conn;conn=c;if(old&&old!==c)old.close();
+      last=Date.now();
+      if(!seat){seat=m.token;S=fresh(S.names[0],'')}
+      S.names[1]=(String(m.name||'').trim().slice(0,16))||'Player 2';net('');sync();return;
+    }
+    if(!ok||c!==conn)return;last=Date.now();
+    if(m.t==='act')act(1,m.m);
+    if(m.t==='bye'){conn=null;free(S.names[1]+' left. The seat is open again.')}
+  });
+  c.on('close',()=>{clearTimeout(t);if(c===conn){conn=null;drop()}});
+}
+function drop(){net(`${S.names[1]} lost connection. Holding their seat for two minutes.`);clearTimeout(holdT);holdT=setTimeout(()=>free('They did not come back. The seat is open again.'),HOLD)}
+function free(msg){clearTimeout(holdT);seat=null;S=fresh(S.names[0],'');$('dlg').close();net(msg);sync()}
+
+async function join(){
+  mode='guest';stopped=false;busy='Knocking on the door';render();
+  try{await loadPeer()}catch{return home('Could not load the connection library. Check your internet and try again.')}
+  const t0=Date.now();let lost=0;
+  const p=peer=new Peer(window.PEER_OPTS);
+  const again=()=>{
+    if(stopped||peer!==p)return;
+    lost||=Date.now();
+    if(V&&Date.now()-lost>HOLD)return home('The connection was lost for too long.');
+    if(!V&&Date.now()-t0>25000)return home('Could not connect to that room. Ask your friend to keep the game open, or try another network.');
+    if(V)net('Connection lost. Reconnecting.');
+    clearTimeout(retryT);retryT=setTimeout(dial,2500);
+  };
+  const dial=()=>{
+    if(stopped||peer!==p||p.destroyed)return;
+    if(p.disconnected){p.reconnect();return void(retryT=setTimeout(dial,2000))}
+    const c=p.connect(pid(code),{reliable:true});conn=c;last=Date.now();
+    const slow=setTimeout(()=>{if(conn===c&&!c.open){conn=null;c.close();again()}},9000);
+    c.on('open',()=>{clearTimeout(slow);last=Date.now();send(c,{t:'hi',token,name:myName()})});
+    c.on('data',m=>{
+      if(c!==conn||!m)return;last=Date.now();
+      if(m.t==='full')return home('That room already has two players. Three really is a crowd here.');
+      if(m.t==='end')return home('The host closed the room.');
+      if(m.t==='state'){V=m.v;lost=0;busy='';net('');save();render()}
+    });
+    c.on('close',()=>{clearTimeout(slow);if(c===conn){conn=null;again()}});
+  };
+  p.on('open',()=>{if(!conn)dial()});
+  p.on('error',e=>{
+    if(stopped||peer!==p)return;
+    if(e.type==='peer-unavailable'){if(!V)return home('No open room has that code. Check it with your friend.');conn=null;return again()}
+    if(!V)home('Could not reach the matchmaking server. Try again in a moment.');
+  });
+  beat=setInterval(()=>{send(conn,{t:'ping'});if(conn?.open&&Date.now()-last>15000){const c=conn;conn=null;c.close();again()}},3000);
+}
+// Timers sleep in a background tab, so give the link a fresh chance on return.
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){last=Date.now();send(conn,{t:'ping'});if(peer?.disconnected&&!peer.destroyed)peer.reconnect()}});
+
+/* ---------- screens ---------- */
+const invite=()=>location.href.split('#')[0]+'#'+code;
+const B=(a,t,c='',x='')=>`<button id="b-${a}${x?'-'+x:''}" class="${c}" data-a="${a}" data-x="${x}">${t}</button>`;
+function homeHTML(){
+  const n=esc(store.get('nhie-name',localStorage)||''),h=location.hash.slice(1).toUpperCase();
+  return `<svg id="hero" viewBox="-6 0 232 130" aria-hidden="true"><g>${hand(0,true,[1,1,1,1,1]).replaceAll('class="skin"','fill="#fff"')}</g><g>${hand(112,false,[1,1,1,1,1]).replaceAll('class="skin"','fill="#3f6bff"')}</g></svg>
+  <h1>Never have I ever</h1><p>Two players, ten fingers each. Answer in secret, then see who has been behaving.</p>
+  ${err?`<p class="ans" role="alert">${esc(err)}</p>`:''}
+  <div class="col">${embedded?`<label for="name">Player one<input id="name" maxlength="16" value="${n}" autocomplete="off"></label><label for="name2">Player two<input id="name2" maxlength="16" autocomplete="off"></label>${B('local','Play on this phone','go')}`
+  :`<label for="name">Your name<input id="name" maxlength="16" value="${n}" autocomplete="nickname"></label>
+  ${/^[A-Z2-9]{5}$/.test(h)?`<input id="code" type="hidden" value="${h}">${B('join','Join room '+h,'go')}${B('nocode','Start my own game instead','txt')}`
+  :`${B('host','Create a room','go')}<div class="join"><label for="code">Room code<input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>${B('join','Join')}</div>${B('one','Share one phone instead','txt')}`}`}</div>`;
+}
+function oneHTML(){return `<h2>One phone, two players</h2><div class="col"><label for="name">Player one<input id="name" maxlength="16" value="${esc(store.get('nhie-name',localStorage)||'')}"></label><label for="name2">Player two<input id="name2" maxlength="16"></label>${B('local','Pick the decks','go')}${B('back','Back','txt')}</div>`}
+function lobbyHTML(v){
+  const solo=mode==='local',o=1-v.me;
+  if(!v.names[1])return `<div class="card c"><p>Room code</p><p class="big">${code}</p><p>Send this to one person. The door locks behind them.</p></div>${B('share','Share invite link','go')}${B('leave','Close room','txt')}`;
+  const shared=v.common.map(d=>DECKS[d].name).join(', ');
+  return `<h2>${solo?'Pick your decks':`You and ${esc(v.names[o])} are in`}</h2>${solo?'':'<p>Choose what you are comfortable with. Only decks you both pick get dealt.</p>'}
+  <div class="col">${Object.entries(DECKS).map(([k,d])=>`<button class="deck" id="d-${k}" data-a="pick" data-x="${k}" aria-pressed="${v.picks.includes(k)}" style="--c:${COL[k]}"><span>${d.name}<small>${d.note}</small></span><i></i></button>`).join('')}</div>
+  ${adult?`<div class="card"><p>The spicy deck is about sex. ${solo?'Are you both':'Are you'} 18 or older?</p><div class="row">${B('adult','Yes, 18+','go')}${B('minor','No')}</div></div>`:''}
+  ${solo?'':`<p>${shared?`In play: <b>${shared}</b>`:'No deck in common yet.'}</p>`}
+  <button id="b-ready" class="go" data-a="ready" ${!v.common.length||(!solo&&v.ready[v.me])?'disabled':''}>${solo?'Start':v.ready[v.me]?`Waiting for ${esc(v.names[o])}`:v.ready[o]?`${esc(v.names[o])} is ready. Start`:'I\'m ready'}</button>${B('leave','Leave','txt')}`;
+}
+const cardHTML=v=>`<div class="card q"><span>Never have I ever</span><p>${esc(v.card.q)}</p>${v.card.d==='custom'?`<span>Written by ${esc(v.names[v.card.by])}</span>`:''}</div>`;
+const tools=(v,s)=>`<div class="c">${s?B('skip','Skip card','txt'):''}${B('write',v.queued?`Write a card (${v.queued} waiting)`:'Write a card','txt')}${B('leave','Leave','txt')}</div>`;
+function askHTML(v){
+  const o=1-v.me;
+  if(mode==='local'&&passed!==v.round+'-'+v.me)return `<div class="card c q"><p>Hand the phone to ${esc(v.names[v.me])}</p><span>${esc(v.names[o])}, no peeking.</span></div>${B('passed',`I'm ${esc(v.names[v.me])}`,'go')}`;
+  return cardHTML(v)+(v.ans[v.me]===null?`<div class="row">${B('yes','I have','go')}${B('no','Never')}</div><p class="c">${mode!=='local'&&v.done[o]?`${esc(v.names[o])} has answered. No pressure.`:'Hidden until you have both answered.'}</p>`:`<p class="ans c">Locked in. Waiting for ${esc(v.names[o])}.</p>`)+tools(v,true);
+}
+function revealHTML(v){
+  const [a,b]=v.ans,t=a&&b?'Both guilty.':!a&&!b?'Two angels. Allegedly.':`${esc(v.names[a?0:1])} has some explaining to do.`;
+  return cardHTML(v)+`<div class="row">${[v.me,1-v.me].map(i=>`<div class="ans ${v.ans[i]?'yes':''}">${esc(v.names[i])}<b>${v.ans[i]?'I have':'Never'}</b></div>`).join('')}</div><h2 class="c">${t}</h2>${B('next',Math.min(...v.fingers)<=0?'See the verdict':'Next card','go')}`+tools(v,false);
+}
+function overHTML(v){
+  const [a,b]=v.fingers,w=a===b?null:a<b?0:1,both=v.log.filter(l=>l.ans[0]&&l.ans[1]),only=i=>v.log.filter(l=>l.ans[i]&&!l.ans[1-i]);
+  const list=(h,l)=>l.length?`<div><b>${h}</b><ul>${l.map(x=>`<li>${esc(x.q)}</li>`).join('')}</ul></div>`:'';
+  return `<h1>${w===null?'You are as bad as each other':esc(v.names[w])+' has done it all'}</h1><p>${w===null?'Out of fingers at the same moment.':`${esc(v.names[1-w])} survives with ${v.fingers[1-w]} left. Or lies better.`}</p>
+  <div class="card">${list('You have both',both)}${[0,1].map(i=>list('Only '+esc(v.names[i])+' has',only(i))).join('')}</div>${B('again','Play again','go')}${B('decks','Change decks')}${B('leave','Leave','txt')}`;
+}
+let one=false;
+function render(){
+  const f=document.activeElement?.id;
+  document.body.dataset.d=V&&V.card&&['ask','reveal'].includes(V.phase)?V.card.d:'';
+  drawPlayers(V);
+  app.innerHTML=busy?`<div class="card c q"><p>${busy}</p><span>Usually takes a few seconds.</span></div>${B('leave','Cancel','txt')}`:mode==='home'?(one?oneHTML():homeHTML()):{lobby:lobbyHTML,ask:askHTML,reveal:revealHTML,over:overHTML}[V.phase](V);
+  if(f&&$(f)&&app.contains($(f)))$(f).focus({preventScroll:true});
+}
+const need=()=>{const n=myName();if(!n){$('name')?.focus();return ''}store.set('nhie-name',n,localStorage);return n};
+const A={
+  host(){const n=need();if(!n)return;err='';code=mk(5);seat=null;S=fresh(n,'');host(false)},
+  join(){const n=need();if(!n)return;const c=$('code').value.trim().toUpperCase();if(c.length!==5)return $('code').focus();err='';code=c;token=mk(20);join()},
+  local(){const n=need();if(!n)return;const m=$('name2').value.trim().slice(0,16);if(!m)return $('name2').focus();err='';one=false;mode='local';S=fresh(n,m);passed='';sync()},
+  one(){one=true;err='';render()},back(){one=false;render()},
+  nocode(){history.replaceState(null,'',location.pathname);render()},
+  async share(b){const url=invite();if(navigator.share)try{return await navigator.share({title:'Never have I ever',text:'Two seats. One is yours.',url})}catch(e){if(e.name==='AbortError')return}
+    try{await navigator.clipboard.writeText(url);b.textContent='Link copied'}catch{net(url)}},
+  pick(b){const d=b.dataset.x;if(d==='spicy'&&!V.picks.includes(d)&&!adult){adult=true;return render()}adult=false;pick(d)},
+  adult(){adult=false;pick('spicy')},minor(){adult=false;render()},
+  ready(){if(mode==='local'){act(0,{a:'ready'});act(1,{a:'ready'})}else dispatch({a:'ready'})},
+  passed(){passed=V.round+'-'+V.me;render()},
+  yes(){dispatch({a:'ans',v:true})},no(){dispatch({a:'ans',v:false})},
+  skip(){dispatch({a:'skip'})},next(){dispatch({a:'next'})},again(){dispatch({a:'again'})},decks(){dispatch({a:'decks'})},
+  write(){$('dlg').showModal()},closeown(){$('dlg').close()},
+  leave(){if(mode==='host')send(conn,{t:'end'});if(mode==='guest')send(conn,{t:'bye'});if(location.hash)history.replaceState(null,'',location.pathname);home()}
+};
+function pick(d){if(mode==='local'){act(0,{a:'pick',d});act(1,{a:'pick',d})}else dispatch({a:'pick',d})}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)A[b.dataset.a](b)});
+app.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='code')A.join()});
+$('own').addEventListener('submit',e=>{e.preventDefault();const q=$('ownq').value.trim();if(!q)return;dispatch({a:'own',q});$('ownq').value='';$('dlg').close()});
+addEventListener('hashchange',()=>{if(mode==='home')render()});
+
+const old=store.get('nhie');
+if(old?.mode==='local'&&old.S){mode='local';S=old.S;sync()}
+else if(old?.mode==='host'&&!embedded){code=old.code;S=old.S;seat=old.seat;host(true)}
+else if(old?.mode==='guest'&&!embedded){code=old.code;token=old.token;save();join()}
+else render();
+}
+</script></body></html>
